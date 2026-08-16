@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#12151c" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <title>Feeding Timer</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/icon-180.png" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div id="app" hidden>
+      <header class="topbar">
+        <div class="baby">
+          <span id="baby-name">…</span>
+          <button id="rename" class="link" type="button" title="Change name">edit</button>
+        </div>
+        <div id="connection" class="pill offline" hidden>offline</div>
+      </header>
+
+      <main>
+        <!-- ------------------------------------------------------ timer -->
+        <section id="view-timer" class="view">
+          <div id="idle-panel" class="panel">
+            <p class="since" id="since-last">No feeds recorded yet</p>
+            <p class="hint centered" id="next-hint"></p>
+            <div class="side-buttons">
+              <button class="side-btn" data-side="L" type="button" aria-pressed="false">
+                <span class="side-label">Left</span>
+                <span class="side-badge" data-badge="L" hidden>last time</span>
+              </button>
+              <button class="side-btn" data-side="R" type="button" aria-pressed="false">
+                <span class="side-label">Right</span>
+                <span class="side-badge" data-badge="R" hidden>last time</span>
+              </button>
+            </div>
+            <button id="start" class="big-btn go" type="button">Start</button>
+          </div>
+
+          <div id="running-panel" class="panel" hidden>
+            <p class="running-side" id="running-label">Nursing on <strong id="current-side">…</strong></p>
+            <div class="elapsed" id="elapsed">00:00</div>
+            <p class="split" id="split"></p>
+            <div class="side-buttons">
+              <button id="pause" class="side-btn action" type="button">Pause</button>
+              <button id="switch" class="side-btn action" type="button">Switch side</button>
+            </div>
+            <button id="stop" class="big-btn stop" type="button">Stop</button>
+          </div>
+
+          <div class="today" id="today"></div>
+        </section>
+
+        <!-- ---------------------------------------------------- history -->
+        <section id="view-history" class="view" hidden>
+          <figure class="card chart">
+            <figcaption>
+              <h2>Feeding rhythm</h2>
+              <p>Every feed placed at the hour it happened, last 14 days.</p>
+            </figcaption>
+            <div id="chart-rhythm"></div>
+          </figure>
+
+          <figure class="card chart">
+            <figcaption>
+              <h2>Nursing time per day</h2>
+              <p>Minutes at the breast, split by side. Pauses are not counted.</p>
+            </figcaption>
+            <div id="chart-daily"></div>
+          </figure>
+
+          <div id="history-list" class="list"></div>
+          <button id="load-more" class="secondary" type="button" hidden>Load more</button>
+          <div class="exports">
+            <a href="/api/export.csv?type=feeds" download>Feeds CSV</a>
+            <a href="/api/export.json" download>Full JSON</a>
+            <a href="/api/backup" download>Database backup</a>
+          </div>
+        </section>
+
+        <!-- ----------------------------------------------------- weight -->
+        <section id="view-weight" class="view" hidden>
+          <figure class="card chart">
+            <figcaption>
+              <h2>Growth</h2>
+              <p>Every recorded weight, in kilograms.</p>
+            </figcaption>
+            <div id="chart-weight"></div>
+          </figure>
+
+          <form id="weight-form" class="card form">
+            <h2>Add measurement</h2>
+            <label>
+              <span>When</span>
+              <input type="datetime-local" name="measured_at" required />
+            </label>
+            <label>
+              <span>Weight (grams)</span>
+              <input type="number" name="grams" min="200" max="40000" step="1" inputmode="numeric" required />
+            </label>
+            <p class="hint" id="weight-add-kg"></p>
+            <label>
+              <span>Note</span>
+              <input type="text" name="note" maxlength="200" placeholder="optional" />
+            </label>
+            <button type="submit">Save</button>
+          </form>
+          <div id="weight-list" class="list"></div>
+          <div class="exports">
+            <a href="/api/export.csv?type=weights" download>Weights CSV</a>
+          </div>
+        </section>
+      </main>
+
+      <nav class="tabs">
+        <button class="tab active" data-view="timer" type="button">Timer</button>
+        <button class="tab" data-view="history" type="button">History</button>
+        <button class="tab" data-view="weight" type="button">Weight</button>
+      </nav>
+    </div>
+
+    <!-- ------------------------------------------------------- setup -->
+    <div id="setup" class="overlay" hidden>
+      <form class="card form" id="setup-form">
+        <h2>Welcome</h2>
+        <label>
+          <span>What is the baby's name?</span>
+          <input type="text" name="baby_name" maxlength="60" required autocomplete="off" />
+        </label>
+        <button type="submit">Start tracking</button>
+      </form>
+    </div>
+
+    <!-- -------------------------------------------------- edit dialog -->
+    <div id="edit" class="overlay" hidden>
+      <form class="card form" id="edit-form">
+        <h2>Edit feed</h2>
+        <label>
+          <span>Started</span>
+          <input type="datetime-local" name="started_at" required />
+        </label>
+        <label id="edit-end-row">
+          <span>Ended</span>
+          <input type="datetime-local" name="ended_at" />
+        </label>
+        <label>
+          <span>Duration (minutes)</span>
+          <input
+            type="number"
+            name="duration_min"
+            min="1"
+            max="1440"
+            step="1"
+            inputmode="numeric"
+            placeholder="e.g. 20"
+          />
+        </label>
+        <p class="hint" id="edit-duration-hint">Type a duration to set the end time from the start.</p>
+        <label>
+          <span>Note</span>
+          <input type="text" name="note" maxlength="500" placeholder="optional" />
+        </label>
+        <div id="edit-segments" class="segments-edit"></div>
+        <div class="row">
+          <button type="submit">Save</button>
+          <button type="button" class="secondary" data-close>Cancel</button>
+        </div>
+        <button type="button" class="danger" id="edit-delete">Delete this feed</button>
+      </form>
+    </div>
+
+    <!-- ------------------------------------------- edit weight dialog -->
+    <div id="weight-edit" class="overlay" hidden>
+      <form class="card form" id="weight-edit-form">
+        <h2>Edit measurement</h2>
+        <label>
+          <span>When</span>
+          <input type="datetime-local" name="measured_at" required />
+        </label>
+        <label>
+          <span>Weight (grams)</span>
+          <input type="number" name="grams" min="200" max="40000" step="1" inputmode="numeric" required />
+        </label>
+        <p class="hint" id="weight-edit-kg"></p>
+        <label>
+          <span>Note</span>
+          <input type="text" name="note" maxlength="200" placeholder="optional" />
+        </label>
+        <div class="row">
+          <button type="submit">Save</button>
+          <button type="button" class="secondary" data-close>Cancel</button>
+        </div>
+        <button type="button" class="danger" id="weight-edit-delete">Delete this measurement</button>
+      </form>
+    </div>
+
+    <div id="toast" class="toast" hidden></div>
+
+    <script src="/charts.js"></script>
+    <script src="/app.js"></script>
+  </body>
+</html>

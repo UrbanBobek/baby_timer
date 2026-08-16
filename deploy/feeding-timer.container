@@ -1,0 +1,35 @@
+# Podman Quadlet unit. Install with:
+#   cp deploy/feeding-timer.container ~/.config/containers/systemd/
+#   systemctl --user daemon-reload && systemctl --user start feeding-timer
+#   loginctl enable-linger $USER
+#
+# systemd generates feeding-timer.service from this at every daemon-reload;
+# edit this file, never the generated unit. Quadlet is the supported route on
+# Podman 4.4+ - `podman generate systemd` is deprecated.
+#
+# Deliberately carries no host paths, so it works unchanged on any machine.
+
+[Unit]
+Description=Feeding timer
+After=network-online.target
+Wants=network-online.target
+
+[Container]
+ContainerName=feeding-timer
+Image=localhost/feeding-timer:latest
+PublishPort=3000:3000
+Volume=timer-data:/data
+# Daily summaries are computed on local calendar days, so the container needs a
+# real timezone. `local` inherits the host's - which means the host must have
+# its own timezone set correctly (`timedatectl set-timezone ...`); a host left
+# on UTC will roll the day over at the wrong hour.
+Timezone=local
+
+[Service]
+Restart=always
+RestartSec=5
+# First start may have to pull or unpack; do not give up early.
+TimeoutStartSec=180
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Feeding timer">
+  <rect width="512" height="512" rx="112" fill="#12151c" />
+  <circle cx="256" cy="272" r="150" fill="none" stroke="#2f3546" stroke-width="26" />
+  <path d="M256 122a150 150 0 0 1 106 256" fill="none" stroke="#7ee0b8" stroke-width="26" stroke-linecap="round" />
+  <path d="M256 272V176" stroke="#e7e9ee" stroke-width="24" stroke-linecap="round" />
+  <path d="M256 272l64 40" stroke="#e7e9ee" stroke-width="24" stroke-linecap="round" />
+  <circle cx="256" cy="272" r="18" fill="#7ee0b8" />
+</svg>

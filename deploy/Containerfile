@@ -1,0 +1,37 @@
+# Debian-based on purpose: better-sqlite3 ships glibc prebuilds, so there is no
+# native compile step. An Alpine/musl base would drag a full toolchain in here.
+FROM docker.io/library/node:22-bookworm-slim AS deps
+
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
+
+
+FROM docker.io/library/node:22-bookworm-slim
+
+ENV NODE_ENV=production \
+    PORT=3000 \
+    DB_PATH=/data/timer.db
+
+WORKDIR /app
+
+COPY --from=deps /app/node_modules ./node_modules
+COPY package.json ./
+COPY src ./src
+COPY public ./public
+
+# The database lives on a volume; the app itself runs unprivileged.
+RUN mkdir -p /data && chown -R node:node /data /app
+USER node
+
+VOLUME ["/data"]
+EXPOSE 3000
+
+# HEALTHCHECK is a docker-format extension: the OCI image format has no field
+# for it, and Podman defaults to OCI. Build with `--format docker` (see README)
+# or the instruction is silently dropped. Compose users get the healthcheck
+# from compose.yaml instead, which works either way.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+
+CMD ["node", "src/server.js"]

@@ -1,0 +1,41 @@
+# Plain Compose spec - works with `podman compose`, `podman-compose` and `docker compose`.
+# Run from the repository root:  podman compose -f deploy/compose.yaml up -d --build
+services:
+  timer:
+    build:
+      # Context is the repository root, one level up from this file.
+      context: ..
+      dockerfile: deploy/Containerfile
+    image: localhost/feeding-timer:latest
+    container_name: feeding-timer
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      # Daily summaries are computed on local calendar days, so this must be a
+      # real zone. Compose has no equivalent of Podman's --tz=local, and binding
+      # /etc/localtime does not work for this image, so it comes from the
+      # environment: export TZ, or put it in deploy/.env. Left unset, days would
+      # silently roll over at the wrong hour, so this fails loudly instead.
+      TZ: ${TZ:?set TZ, e.g. in deploy/.env}
+      PORT: "3000"
+      DB_PATH: /data/timer.db
+    volumes:
+      - timer-data:/data
+    # Declared here as well as in the Containerfile: Podman builds OCI images by
+    # default and drops the image's own HEALTHCHECK, but honours this one.
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+
+volumes:
+  timer-data:
