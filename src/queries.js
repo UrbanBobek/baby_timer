@@ -142,7 +142,7 @@ function getRunningFeed(db, now = nowIso()) {
   return shapeFeed(feed, segments, now);
 }
 
-/** Most recently finished feed - drives "time since last feed" and the next-side hint. */
+/** Most recently finished feed - drives "time since last feed started" and the next-side hint. */
 function getLastFinishedFeed(db, now = nowIso()) {
   const feed = db
     .prepare('SELECT * FROM feeds WHERE ended_at IS NOT NULL ORDER BY ended_at DESC, id DESC LIMIT 1')
@@ -449,7 +449,12 @@ function getState(db, now = nowIso()) {
     last_feed: last,
     last_side: lastSegment ? lastSegment.side : null,
     next_side: lastSegment ? (lastSegment.side === 'L' ? 'R' : 'L') : null,
-    since_last_feed_ms: last ? Math.max(0, new Date(now).getTime() - new Date(last.ended_at).getTime()) : null,
+    // Measured from the start of the last feed, not its end. Feeding intervals
+    // are counted start to start - "she last fed at two" is when the feed
+    // began - so a long feed must not make the gap look shorter than it is.
+    since_last_feed_start_ms: last
+      ? Math.max(0, new Date(now).getTime() - new Date(last.started_at).getTime())
+      : null,
     today: todaySummary(db, now),
   };
 }

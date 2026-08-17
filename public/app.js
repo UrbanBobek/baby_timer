@@ -225,9 +225,9 @@ function render() {
     $('#switch').textContent = `Switch to ${SIDE_NAME[side === 'L' ? 'R' : 'L']}`;
   } else {
     $('#since-last').textContent =
-      data.since_last_feed_ms === null
+      data.since_last_feed_start_ms === null
         ? 'No feeds recorded yet'
-        : `Last feed ended ${duration(data.since_last_feed_ms)} ago`;
+        : `Last feed started ${duration(data.since_last_feed_start_ms)} ago`;
 
     $('#next-hint').textContent = data.last_side
       ? `Last time on the ${SIDE_NAME[data.last_side].toLowerCase()} — next is the ${SIDE_NAME[data.next_side].toLowerCase()}.`

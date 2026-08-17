@@ -241,6 +241,41 @@ test('daily summary uses local calendar days', async (t) => {
   });
 });
 
+test('the gap since the last feed is measured start to start', async (t) => {
+  const { base } = await startTestServer();
+  const req = (method, path, body) => request(base, method, path, body);
+
+  // Its own server: the assertion depends on there being exactly one finished
+  // feed, and `getLastFinishedFeed` picks the one that ended most recently.
+  await t.test('a long feed does not shrink the reported gap', async () => {
+    const T0 = new Date(Date.now() - 90 * MINUTE).toISOString();
+    const feed = (await req('POST', '/api/feeds', { side: 'L', started_at: T0 })).body;
+    await req('POST', `/api/feeds/${feed.id}/stop`, { at: at(T0, 40) });
+
+    const state = (await req('GET', '/api/state')).body;
+    const minutes = state.since_last_feed_start_ms / MINUTE;
+
+    // 90 from the start, not 50 from the end.
+    assert.ok(Math.abs(minutes - 90) < 1, `expected about 90 minutes, got ${minutes.toFixed(2)}`);
+  });
+
+  await t.test('editing the start time moves the gap with it', async () => {
+    const state = (await req('GET', '/api/state')).body;
+    const moved = new Date(Date.now() - 200 * MINUTE).toISOString();
+    await req('PATCH', `/api/feeds/${state.last_feed.id}`, { started_at: moved });
+
+    const after = (await req('GET', '/api/state')).body;
+    const minutes = after.since_last_feed_start_ms / MINUTE;
+    assert.ok(Math.abs(minutes - 200) < 1, `expected about 200 minutes, got ${minutes.toFixed(2)}`);
+  });
+
+  await t.test('no feeds yet reports no gap at all', async () => {
+    const { base: fresh } = await startTestServer();
+    const state = (await request(fresh, 'GET', '/api/state')).body;
+    assert.equal(state.since_last_feed_start_ms, null);
+  });
+});
+
 test('state reports the running feed and the next side', async (t) => {
   const { base } = await startTestServer();
   const req = (method, path, body) => request(base, method, path, body);
@@ -253,7 +288,7 @@ test('state reports the running feed and the next side', async (t) => {
     assert.equal(state.running_feed, null);
     assert.equal(state.last_side, 'L');
     assert.equal(state.next_side, 'R');
-    assert.ok(state.since_last_feed_ms >= 0);
+    assert.ok(state.since_last_feed_start_ms >= 0);
     assert.ok(state.server_time);
   });
 
