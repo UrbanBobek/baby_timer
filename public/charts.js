@@ -135,7 +135,144 @@
 
   const empty = (message) => `<p class="chart-empty">${esc(message)}</p>`;
 
-  /* --------------------------------------------------- 1. feeding rhythm */
+  /* -------------------------------------------------- 1. the last 24 hours */
+
+  /**
+   * Every feed of the last 24 hours as its own bar: placed at the time it
+   * happened, as tall as the nursing time it took, and split into its segments
+   * in the order they were nursed. The rhythm chart below answers "when",
+   * coarsely, across two weeks; this one answers "how did the day actually go",
+   * and here the gaps between the bars carry as much information as the bars.
+   *
+   * The window is rolling rather than the calendar day on purpose - at 4am the
+   * feeds that matter are the ones behind you, not the two since midnight.
+   *
+   * Bar width is the feed's real wall-clock footprint, so a feed with a long
+   * pause reads as wide and short. It carries a floor, because a 20 minute feed
+   * on a 24 hour axis is four pixels; duration is meant to be read off the
+   * height, against the axis.
+   */
+  function lastDay(container, feeds, hours = 24) {
+    const width = container.clientWidth;
+    if (!width) return;
+
+    const now = Date.now();
+    const from = now - hours * 3600000;
+    const span = now - from;
+
+    const items = feeds
+      .map((feed) => ({
+        feed,
+        start: new Date(feed.started_at).getTime(),
+        end: feed.ended_at ? new Date(feed.ended_at).getTime() : now,
+      }))
+      // A feed that started before the window but ran into it still belongs.
+      .filter((it) => it.end > from)
+      .sort((a, b) => a.start - b.start);
+
+    if (items.length === 0) {
+      container.innerHTML = empty(`No feeds in the last ${hours} hours.`);
+      return;
+    }
+
+    const maxMs = Math.max(...items.map((it) => it.feed.active_ms), 60000);
+    const ticks = axisTicks(maxMs / 60000, MINUTE_STEPS);
+    const top = ticks[ticks.length - 1] * 60000;
+
+    const padTop = 8;
+    const gutter = 34;
+    const padRight = 6;
+    const plotH = 128;
+    const axisH = 18;
+    const height = padTop + plotH + axisH;
+    const plotW = width - gutter - padRight;
+    const baseY = padTop + plotH;
+
+    const x = (t) => gutter + ((t - from) / span) * plotW;
+    const y = (ms) => baseY - (ms / top) * plotH;
+
+    // Geometry once, so the marks and their hit targets cannot drift apart.
+    for (const item of items) {
+      const x0 = Math.max(gutter, x(item.start));
+      const x1 = Math.min(width - padRight, x(item.end));
+      item.w = Math.max(5, x1 - x0);
+      item.x = Math.min(x0, width - padRight - item.w);
+    }
+
+    let svg = '';
+
+    for (const tick of ticks) {
+      const py = y(tick * 60000);
+      svg += `<line x1="${gutter}" y1="${py}" x2="${width - padRight}" y2="${py}" stroke="${C.grid}" stroke-width="1" />`;
+      svg += `<text x="${gutter - 6}" y="${py + 3}" fill="${C.muted}" font-size="10" text-anchor="end">${minuteTick(tick)}</text>`;
+    }
+
+    // Hour gridlines every three hours, labelled every six so a phone-width
+    // axis stays readable. Stepping in milliseconds keeps a DST change honest.
+    for (let t = Math.ceil(from / 3600000) * 3600000; t <= now; t += 3600000) {
+      const d = new Date(t);
+      if (d.getHours() % 3 !== 0) continue;
+
+      const px = x(t);
+      svg += `<line x1="${px.toFixed(1)}" y1="${padTop}" x2="${px.toFixed(1)}" y2="${baseY}" stroke="${C.grid}" stroke-width="1" />`;
+
+      const roomForLabel = px > gutter + 14 && px < width - padRight - 14;
+      if (d.getHours() % 6 === 0 && roomForLabel) {
+        svg += `<text x="${px.toFixed(1)}" y="${height - 5}" fill="${C.muted}" font-size="10" text-anchor="middle">${pad(d.getHours())}:${pad(d.getMinutes())}</text>`;
+      }
+    }
+
+    for (const item of items) {
+      // Chronological order, bottom up: the first side nursed sits on the
+      // baseline, so the stack reads the way the feed actually went.
+      const drawn = item.feed.segments.filter((s) => s.duration_ms > 0);
+      let cursor = baseY;
+
+      drawn.forEach((seg, i) => {
+        const isLast = i === drawn.length - 1;
+        const gap = isLast ? 0 : 1;
+        const h = Math.max(1.5, (seg.duration_ms / top) * plotH - gap);
+        cursor -= h;
+        svg += `<path d="${barPath(item.x, cursor, item.w, h, 3, isLast)}" fill="${SIDE_COLOR[seg.side]}" />`;
+        cursor -= gap;
+      });
+    }
+
+    svg += `<line x1="${gutter}" y1="${baseY}" x2="${width - padRight}" y2="${baseY}" stroke="${C.axis}" stroke-width="1" />`;
+
+    // Hit targets last, so they sit above every mark.
+    for (const item of items) {
+      const start = new Date(item.start);
+      const sides = item.feed.segments
+        .map((s) => `${SIDE_NAME[s.side]} ${s.is_running ? 'running' : minutesLabel(s.duration_ms)}`)
+        .join(' · ');
+      const tipHtml = `<b>${pad(start.getHours())}:${pad(start.getMinutes())}</b> · ${
+        item.feed.is_running ? 'running' : minutesLabel(item.feed.active_ms)
+      }<br>${sides}`;
+
+      svg += `<rect x="${(item.x - 6).toFixed(1)}" y="${padTop}" width="${(item.w + 12).toFixed(1)}" height="${plotH}" fill="transparent" data-tip="${esc(tipHtml)}" />`;
+    }
+
+    const totalMs = items.reduce((sum, it) => sum + it.feed.active_ms, 0);
+    let longestGap = 0;
+    for (let i = 1; i < items.length; i++) {
+      longestGap = Math.max(longestGap, items[i].start - items[i - 1].end);
+    }
+
+    container.innerHTML =
+      legend([
+        { label: 'Left', color: C.left },
+        { label: 'Right', color: C.right },
+      ]) +
+      `<svg viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="Every feed of the last ${hours} hours, by time of day and nursing minutes">${svg}</svg>` +
+      `<p class="chart-caption">${items.length} feed${items.length === 1 ? '' : 's'} · ${minutesLabel(totalMs)} nursing${
+        longestGap > 0 ? ` · longest gap ${minutesLabel(longestGap)}` : ''
+      }</p>`;
+
+    bindMarkTips(container.querySelector('svg'));
+  }
+
+  /* --------------------------------------------------- 2. feeding rhythm */
 
   /**
    * One row per day, feeds laid out across a 24 hour axis. Answers "when does
@@ -238,7 +375,7 @@
     bindMarkTips(container.querySelector('svg'));
   }
 
-  /* ---------------------------------------------- 2. daily nursing totals */
+  /* ---------------------------------------------- 3. daily nursing totals */
 
   /** Stacked columns: how much nursing each day, and how it split by side. */
   function dailyTotals(container, feeds, days = 14) {
@@ -334,7 +471,7 @@
     bindMarkTips(container.querySelector('svg'));
   }
 
-  /* ------------------------------------------------------- 3. weight curve */
+  /* ------------------------------------------------------- 4. weight curve */
 
   /**
    * Growth over time. One series, so no legend - the card title names it.
@@ -465,5 +602,5 @@
     }
   });
 
-  global.Charts = { rhythm, dailyTotals, weight, mount, hideTip };
+  global.Charts = { lastDay, rhythm, dailyTotals, weight, mount, hideTip };
 })(window);

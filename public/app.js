@@ -188,6 +188,7 @@ async function loadChartFeeds() {
   const { feeds } = await api(`/api/feeds?from=${encodeURIComponent(from.toISOString())}&limit=2000`);
   state.chartFeeds = feeds;
 
+  Charts.mount($('#chart-last-day'), () => Charts.lastDay($('#chart-last-day'), state.chartFeeds));
   Charts.mount($('#chart-rhythm'), () => Charts.rhythm($('#chart-rhythm'), state.chartFeeds, CHART_DAYS));
   Charts.mount($('#chart-daily'), () => Charts.dailyTotals($('#chart-daily'), state.chartFeeds, CHART_DAYS));
 }
