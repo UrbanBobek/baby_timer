@@ -2,13 +2,14 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { startTestServer, request, at, MINUTE } = require('./helpers');
+const { startTestServer, request, at, todayAt, MINUTE } = require('./helpers');
 
 test('feeds', async (t) => {
   const { base } = await startTestServer();
   const req = (method, path, body) => request(base, method, path, body);
 
-  const T0 = '2026-08-16T08:00:00.000Z';
+  // Anchored to today, so the `today` assertions below survive a date change.
+  const T0 = todayAt(60);
 
   await t.test('a feed spans both sides in one record', async () => {
     const started = await req('POST', '/api/feeds', { side: 'L', started_at: T0 });
@@ -132,7 +133,8 @@ test('feeds', async (t) => {
 test('pausing', async (t) => {
   const { base } = await startTestServer();
   const req = (method, path, body) => request(base, method, path, body);
-  const T0 = '2026-08-16T08:00:00.000Z';
+  // Anchored to today, so the `today` assertions below survive a date change.
+  const T0 = todayAt(60);
 
   await t.test('paused time is not counted as nursing time', async () => {
     const feed = (await req('POST', '/api/feeds', { side: 'L', started_at: T0 })).body;

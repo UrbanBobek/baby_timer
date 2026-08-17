@@ -57,6 +57,19 @@ function at(base, minutes) {
   return new Date(new Date(base).getTime() + minutes * 60000).toISOString();
 }
 
+/**
+ * ISO timestamp `minutes` after local midnight today - and TZ is pinned to UTC
+ * above, so that is UTC midnight. Anything asserted against `today` has to be
+ * anchored this way: a hard-coded date passes until the calendar rolls past it,
+ * then fails every run thereafter for reasons that have nothing to do with the
+ * code under test.
+ */
+function todayAt(minutes) {
+  const midnight = new Date();
+  midnight.setHours(0, 0, 0, 0);
+  return new Date(midnight.getTime() + minutes * 60000).toISOString();
+}
+
 const MINUTE = 60000;
 
-module.exports = { startTestServer, request, at, MINUTE };
+module.exports = { startTestServer, request, at, todayAt, MINUTE };
